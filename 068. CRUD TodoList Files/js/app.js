@@ -1,193 +1,365 @@
-const formCreate = document.getElementById('form-create') 
-const formEdit = document.getElementById('form-edit') 
-const listGroupTodo = document.getElementById('list-group-todo') 
-// const messageCreate = document.getElementById('message-create') 
-const time = document.getElementById('time') 
-const modal = document.getElementById('modal') 
-const overlay = document.getElementById('overlay')  
-/* time elements */ 
-const fullDay = document.getElementById('full-day') 
-const hourEl = document.getElementById('hour') 
-const minuteEl = document.getElementById('minute') 
-const secondEl = document.getElementById('second') 
-const closeEl = document.getElementById('close')  
+"use strict";
 
-let editItemId
+const $ = (id) => document.getElementById(id);
+const list = $("list-group-todo");
+const dialog = $("modal");
+const createForm = $("form-create");
+const editForm = $("form-edit");
+const storageKey = "list"; // Preserve the original project's saved tasks.
+let view = "all";
+let selectedDate = "";
+let month = new Date();
+month = new Date(month.getFullYear(), month.getMonth(), 1);
+let editingId = null;
+let undoTimer;
+let undoAction = null;
+let storageWarning = false;
+let serial = 0;
 
-//check
-let todos = JSON.parse(localStorage.getItem('list')) 
-? JSON.parse(localStorage.getItem('list')) 
-: [] 
-
-if(todos.length) showTodos()
-
-// console.log(todos);
-
-// setTodos to Localstorage
-function setTodos() {
-   localStorage.setItem('list', JSON.stringify(todos)) 
+function makeId() {
+  return (
+    globalThis.crypto?.randomUUID?.() || "task-" + Date.now() + "-" + ++serial
+  );
 }
-
-// time
-function getTime() {
-    const now = new Date()
-    const date =  now.getDate().toString().padStart(2, '0')
-    const month = (now.getMonth() + 1).toString().padStart(2, '0')
-    const year = now.getFullYear() 
-    const hours = now.getHours().toString().padStart(2, '0')
-    const minute = now.getMinutes().toString().padStart(2, '0')
-    const second = now.getSeconds().toString().padStart(2, '0')
-    
-     const months = [
-        'January',
-        'February',
-        'March',
-        'April',
-        'May',
-        'June',
-        'July',
-        'August',
-        'September',
-        'October',
-        'November',
-        'December',
-    ]
-
-    const month_title = now.getMonth()
-    fullDay.textContent = `${date} ${months[month_title]}, ${year}`
-
-    hourEl.textContent = hours
-    minuteEl.textContent = minute
-    secondEl.textContent = second
-
-    return `${hours}:${minute}:${second}, ${date}.${month}.${year}`
+function dateKey(d) {
+  return (
+    d.getFullYear() +
+    "-" +
+    String(d.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(d.getDate()).padStart(2, "0")
+  );
 }
-
-setInterval(() =>{
-    getTime()
-},1000)
-
-// show todos
-function showTodos() {
-    const todos = JSON.parse(localStorage.getItem('list'))
-    listGroupTodo.innerHTML = ''
-    todos.forEach((item, i) => {
-        listGroupTodo.innerHTML += `
-        <li ondblclick="setCompleted(${i})" class="list-group-item d-flex justify-content-between ${item.completed == true ? 'completed' : ''}">
-          ${item.text}
-          <div class="todo-icons">
-            <span class="opacity-50 me-2">${item.time}</span>
-            <img onclick=(editTodo(${i})) src="./img/edit.svg" alt="edit icon" width="25" height="25">
-            <img onclick=(deleteTodo(${i})) src="./img/delete.svg" alt="delete icon" width="25" height="25">
-          </div>
-        </li>
-        `
-    })
-
+function loadTasks() {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) throw new Error("Invalid saved task list");
+    return parsed
+      .filter((item) => item && typeof item.text === "string")
+      .map((item) => ({
+        ...item,
+        id: item.id || makeId(),
+        completed: Boolean(item.completed),
+        due: /^\d{4}-\d{2}-\d{2}$/.test(item.due || "") ? item.due : "",
+        priority: ["high", "normal", "low"].includes(item.priority)
+          ? item.priority
+          : "normal",
+      }));
+  } catch (error) {
+    storageWarning = true;
+    return [];
+  }
 }
-
-// show error
-function showMessage(where, message) {
-    document.getElementById(`${where}`).textContent = message
-    setTimeout(() => {
-        document.getElementById(`${where}`).textContent = ''
-    },2500)
+let tasks = loadTasks();
+function saveTasks() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(tasks));
+    storageWarning = false;
+  } catch (error) {
+    storageWarning = true;
+  }
 }
-
-// get todos
-formCreate.addEventListener('submit', (e) => {
-    e.preventDefault()
-    const todoText = formCreate['input-create'].value.trim()
-    formCreate.reset()
-    if(todoText.length) {
-        // console.log(todoText);
-        todos.push({text: todoText, time: getTime(), completed: false })
-        // console.log(todos);
-        setTodos()
-        showTodos()
-        
-    } else {
-        // messageCreate.textContent = 'Plase enter some text...'
-        // setTimeout(()=> {
-        //     messageCreate.textContent = ''
-        // },2500)
-
-        showMessage('message-create', 'Plase enter some text...')
-    }
-})
-
-
-// delete todo
-function deleteTodo(id) {
-    // console.log(id);
-    const deletedTodos = todos.filter((item,i) => {
-        return i !== id
-    })
-    // console.log(deletedTodos);
-    todos = deletedTodos
-    setTodos()
-    showTodos()
-    
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
-
-// setCompleted
-function setCompleted(id) {
-    const completedTodos = todos.map((item,i) =>{
-        if(id == i) {
-            return {...item, completed: item.completed == true ? false : true}
-        } else {
-            return {...item}
-        }
-    })
-    todos = completedTodos
-    setTodos()
-    showTodos()
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
 }
-
-// edit Form
-formEdit.addEventListener('submit', (e) => {
-    e.preventDefault()
-     const todoText = formEdit['input-edit'].value.trim()
-    formCreate.reset()
-    if(todoText.length) {
-        // console.log(todoText);
-        todos.splice(editItemId, 1, {text: todoText, time: getTime(), completed: false })
-        // console.log(todos);
-        setTodos()
-        showTodos()
-        close()
-        
-    } else {
-        // messageCreate.textContent = 'Plase enter some text...'
-        // setTimeout(()=> {
-        //     messageCreate.textContent = ''
-        // },2500)
-
-        showMessage('message-edit', 'Plase enter some text...')
-    }
-})
-
-// editTodo
-function editTodo(id) {
-    // console.log(id);
-    open()
-    editItemId = id
+function notify(message, undo) {
+  clearTimeout(undoTimer);
+  undoAction = undo || null;
+  $("toast-text").textContent = message;
+  $("undo").hidden = !undoAction;
+  $("toast").hidden = false;
+  undoTimer = setTimeout(() => {
+    $("toast").hidden = true;
+    undoAction = null;
+  }, 6000);
 }
-
-overlay.addEventListener('click', close)
-closeEl.addEventListener('click', close)
-
-document.addEventListener('keydown', (e) => {
-    if(e.which == 27) {
-        close()
-    }
-})
-
-function open() {
-    modal.classList.remove('hidden')
-    overlay.classList.remove('hidden')
+$("undo").addEventListener("click", () => {
+  if (undoAction) undoAction();
+  undoAction = null;
+  $("toast").hidden = true;
+  clearTimeout(undoTimer);
+});
+function commit() {
+  saveTasks();
+  render();
+  if (storageWarning)
+    notify("Browser storage is unavailable. Changes may not be saved.");
 }
-function close() {
-    modal.classList.add('hidden')
-    overlay.classList.add('hidden')
+function prettyDate(value) {
+  const parts = value.split("-").map(Number);
+  return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString(
+    undefined,
+    { month: "short", day: "numeric" },
+  );
 }
+function taskButton(name, label, handler, extra) {
+  const b = el("button", "icon-button" + (extra ? " " + extra : ""));
+  b.type = "button";
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.append(icon(name));
+  b.addEventListener("click", handler);
+  return b;
+}
+function openEdit(id) {
+  const item = tasks.find((task) => task.id === id);
+  if (!item) return;
+  editingId = id;
+  $("input-edit").value = item.text;
+  $("edit-date").value = item.due;
+  $("edit-priority").value = item.priority;
+  $("message-edit").textContent = "";
+  dialog.showModal();
+  $("input-edit").focus();
+}
+function deleteTask(id) {
+  const index = tasks.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const removed = tasks[index];
+  tasks.splice(index, 1);
+  commit();
+  notify("Task deleted.", () => {
+    if (!tasks.some((item) => item.id === removed.id))
+      tasks.splice(Math.min(index, tasks.length), 0, removed);
+    commit();
+    notify("Task restored.");
+  });
+}
+function taskRow(task) {
+  const li = el("li", "task-row" + (task.completed ? " is-done" : ""));
+  li.dataset.taskId = task.id;
+  const check = el("input", "task-check");
+  check.type = "checkbox";
+  check.checked = task.completed;
+  check.setAttribute("aria-label", "Complete task: " + task.text);
+  check.addEventListener("change", () => {
+    task.completed = check.checked;
+    commit();
+    const updated = Array.from(list.children).find(
+      (row) => row.dataset.taskId === task.id,
+    );
+    if (updated) updated.querySelector(".task-check").focus();
+  });
+  const content = el("div", "task-content");
+  content.append(el("div", "task-title", task.text));
+  const meta = el("div", "task-meta");
+  meta.append(
+    el(
+      "span",
+      "tag " + task.priority,
+      task.priority[0].toUpperCase() + task.priority.slice(1),
+    ),
+  );
+  if (task.due) meta.append(el("span", "", "Due " + prettyDate(task.due)));
+  else if (task.time) meta.append(el("span", "", task.time));
+  content.append(meta);
+  const actions = el("div", "task-actions");
+  actions.append(
+    taskButton("edit", "Edit " + task.text, () => openEdit(task.id)),
+  );
+  actions.append(
+    taskButton(
+      "trash",
+      "Delete " + task.text,
+      () => deleteTask(task.id),
+      "delete-btn",
+    ),
+  );
+  li.append(check, content, actions);
+  return li;
+}
+function renderCalendar() {
+  const year = month.getFullYear(),
+    m = month.getMonth();
+  $("month-label").textContent = month.toLocaleDateString(undefined, {
+    month: "long",
+    year: "numeric",
+  });
+  const holder = $("calendar-days");
+  holder.replaceChildren();
+  const offset = (new Date(year, m, 1).getDay() + 6) % 7;
+  for (let i = 0; i < offset; i++) holder.append(el("span"));
+  const days = new Date(year, m + 1, 0).getDate();
+  const today = dateKey(new Date());
+  for (let d = 1; d <= days; d++) {
+    const key = dateKey(new Date(year, m, d));
+    const b = el("button", "", String(d));
+    b.type = "button";
+    b.setAttribute(
+      "aria-label",
+      prettyDate(key) + (tasks.some((t) => t.due === key) ? ", has tasks" : ""),
+    );
+    b.setAttribute("aria-pressed", String(key === selectedDate));
+    if (key === today) b.classList.add("today");
+    if (key === selectedDate) b.classList.add("selected");
+    if (tasks.some((t) => t.due === key)) b.classList.add("has-task");
+    b.addEventListener("click", () => {
+      selectedDate = selectedDate === key ? "" : key;
+      view = "all";
+      render();
+    });
+    holder.append(b);
+  }
+}
+function render() {
+  const done = tasks.filter((t) => t.completed).length;
+  const active = tasks.length - done;
+  const percent = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+  $("nav-all").textContent = tasks.length;
+  $("nav-active").textContent = active;
+  $("nav-done").textContent = done;
+  $("stat-total").textContent = tasks.length;
+  $("stat-active").textContent = active;
+  $("stat-done").textContent = done;
+  $("progress-percent").textContent = percent + "%";
+  $("progress-ring").style.setProperty("--progress", percent + "%");
+  $("progress-ring").setAttribute("aria-label", percent + " percent completed");
+  $("list-title").textContent = {
+    all: "All tasks",
+    active: "In progress",
+    done: "Completed",
+  }[view];
+  document.querySelectorAll("[data-view]").forEach((b) => {
+    const selected = b.dataset.view === view;
+    b.classList.toggle("active", selected);
+    if (b.closest("nav")) {
+      if (selected) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    } else b.setAttribute("aria-pressed", String(selected));
+  });
+  const query = $("search").value.trim().toLowerCase();
+  const visible = tasks.filter(
+    (t) =>
+      (view === "all" || (view === "done" ? t.completed : !t.completed)) &&
+      (!selectedDate || t.due === selectedDate) &&
+      (!query || t.text.toLowerCase().includes(query)),
+  );
+  list.replaceChildren(...visible.map(taskRow));
+  $("visible-count").textContent =
+    visible.length + (visible.length === 1 ? " task" : " tasks");
+  $("empty").hidden = visible.length > 0;
+  $("empty-title").textContent = tasks.length
+    ? "No matching tasks"
+    : "Your list is clear";
+  $("empty-text").textContent = tasks.length
+    ? "Try another filter or add a new task."
+    : "Add your first task above to get started.";
+  $("date-filter").hidden = !selectedDate;
+  $("filter-date-label").textContent = selectedDate
+    ? "Due on " + prettyDate(selectedDate)
+    : "";
+  renderCalendar();
+}
+document.querySelectorAll("[data-view]").forEach((button) =>
+  button.addEventListener("click", () => {
+    view = button.dataset.view;
+    selectedDate = "";
+    render();
+  }),
+);
+$("search").addEventListener("input", render);
+$("clear-date").addEventListener("click", () => {
+  selectedDate = "";
+  render();
+});
+$("prev-month").addEventListener("click", () => {
+  month = new Date(month.getFullYear(), month.getMonth() - 1, 1);
+  renderCalendar();
+});
+$("next-month").addEventListener("click", () => {
+  month = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+  renderCalendar();
+});
+createForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("input-create").value.trim();
+  if (!text) {
+    $("message-create").textContent = "Enter a task name.";
+    return;
+  }
+  tasks.push({
+    id: makeId(),
+    text,
+    completed: false,
+    priority: "normal",
+    due: "",
+    time: new Date().toLocaleDateString(),
+  });
+  createForm.reset();
+  $("message-create").textContent = "";
+  view = "all";
+  selectedDate = "";
+  $("search").value = "";
+  commit();
+  $("input-create").focus();
+});
+editForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("input-edit").value.trim();
+  if (!text) {
+    $("message-edit").textContent = "Enter a task name.";
+    return;
+  }
+  const task = tasks.find((t) => t.id === editingId);
+  if (!task) {
+    dialog.close();
+    return;
+  }
+  task.text = text;
+  task.due = $("edit-date").value;
+  task.priority = $("edit-priority").value;
+  dialog.close();
+  commit();
+  if (!storageWarning) notify("Task updated.");
+});
+$("close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("close", () => {
+  editingId = null;
+});
+dialog.addEventListener("click", (event) => {
+  if (event.target === dialog) {
+    const r = dialog.getBoundingClientRect();
+    if (
+      event.clientX < r.left ||
+      event.clientX > r.right ||
+      event.clientY < r.top ||
+      event.clientY > r.bottom
+    )
+      dialog.close();
+  }
+});
+function updateClock() {
+  const now = new Date();
+  $("clock").textContent = now.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  $("clock").dateTime = now.toISOString();
+  $("full-day").textContent = now.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+updateClock();
+setInterval(updateClock, 1000);
+render();
+if (storageWarning)
+  notify(
+    "Saved tasks could not be read. Existing browser data has not been changed.",
+  );
